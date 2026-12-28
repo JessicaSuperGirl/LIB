@@ -11,24 +11,21 @@ let currentVideoTitle = '';
 // 全局变量用于倒序状态
 let episodesReversed = false;
 
+// 获取所有默认内置非成人源 Key
+function getDefaultBuiltinAPIKeys() {
+    return Object.keys(API_SITES).filter(k => API_SITES[k] && !API_SITES[k].adult);
+}
+
 // 页面初始化
 document.addEventListener('DOMContentLoaded', function () {
-    // 初始化API复选框
-    initAPICheckboxes();
+    // 先校验并初始化默认选中源（首次访问或旧配置无有效源时，默认全选内置源）
+    const defaultKeys = getDefaultBuiltinAPIKeys();
+    const validSelected = Array.isArray(selectedAPIs)
+        ? selectedAPIs.filter(k => (API_SITES[k] && !API_SITES[k].adult) || (typeof k === 'string' && k.startsWith('custom_')))
+        : [];
 
-    // 初始化自定义API列表
-    renderCustomAPIsList();
-
-    // 初始化显示选中的API数量
-    updateSelectedApiCount();
-
-    // 渲染搜索历史
-    renderSearchHistory();
-
-    // 设置默认选项（如果是第一次加载）
     if (!localStorage.getItem('hasInitializedDefaults')) {
-        // 空壳设计：默认不预选任何数据源，首屏提示用户先添加自定义API
-        selectedAPIs = [];
+        selectedAPIs = defaultKeys.slice();
         localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
 
         // 默认选中过滤开关
@@ -40,7 +37,25 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // 标记已初始化默认值
         localStorage.setItem('hasInitializedDefaults', 'true');
+    } else if (validSelected.length === 0 && defaultKeys.length > 0 && customAPIs.length === 0) {
+        selectedAPIs = defaultKeys.slice();
+        localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
+    } else if (validSelected.length !== selectedAPIs.length) {
+        selectedAPIs = validSelected;
+        localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
     }
+
+    // 初始化API复选框
+    initAPICheckboxes();
+
+    // 初始化自定义API列表
+    renderCustomAPIsList();
+
+    // 初始化显示选中的API数量
+    updateSelectedApiCount();
+
+    // 渲染搜索历史
+    renderSearchHistory();
 
     // 设置黄色内容过滤器开关初始状态
     const yellowFilterToggle = document.getElementById('yellowFilterToggle');
@@ -98,21 +113,38 @@ function initAPICheckboxes() {
 
         const checked = selectedAPIs.includes(apiKey);
 
+        const displayName = typeof getSourceDisplayName === 'function' ? getSourceDisplayName(apiKey) : api.name;
         const checkbox = document.createElement('div');
-        checkbox.className = 'flex items-center';
+        checkbox.className = 'flex items-center justify-between gap-1 min-w-0';
         checkbox.innerHTML = `
-            <input type="checkbox" id="api_${apiKey}" 
-                   class="form-checkbox h-3 w-3 text-blue-600 bg-[#222] border border-[#333]" 
-                   ${checked ? 'checked' : ''} 
-                   data-api="${apiKey}">
-            <label for="api_${apiKey}" class="ml-1 text-xs text-gray-400 truncate">${api.name}</label>
+            <div class="flex items-center min-w-0 flex-1">
+                <input type="checkbox" id="api_${apiKey}" 
+                       class="form-checkbox h-3 w-3 text-blue-600 bg-[#222] border border-[#333] flex-shrink-0" 
+                       ${checked ? 'checked' : ''} 
+                       data-api="${apiKey}">
+                <label for="api_${apiKey}" class="ml-1 text-xs text-gray-400 truncate"></label>
+            </div>
+            <button type="button" class="rename-api-btn text-gray-500 hover:text-blue-400 text-[11px] px-1 flex-shrink-0" title="重命名源">✎</button>
         `;
+        checkbox.querySelector('label').textContent = displayName;
         normaldiv.appendChild(checkbox);
 
         // 添加事件监听器
         checkbox.querySelector('input').addEventListener('change', function () {
             updateSelectedAPIs();
             checkAdultAPIsSelected();
+        });
+        checkbox.querySelector('.rename-api-btn').addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            const currentName = typeof getSourceDisplayName === 'function' ? getSourceDisplayName(apiKey) : api.name;
+            const nextName = window.prompt('请输入该源的新名称（留空则恢复默认）:', currentName);
+            if (nextName === null) return;
+            if (typeof setSourceDisplayName === 'function') {
+                setSourceDisplayName(apiKey, nextName);
+            }
+            checkbox.querySelector('label').textContent = typeof getSourceDisplayName === 'function'
+                ? getSourceDisplayName(apiKey)
+                : api.name;
         });
     });
     container.appendChild(normaldiv);

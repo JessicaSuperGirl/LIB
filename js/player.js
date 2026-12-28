@@ -775,24 +775,13 @@ class CustomHlsJsLoader extends Hls.DefaultConfig.loader {
     }
 }
 
-// 过滤可疑的广告内容
-function filterAdsFromM3U8(m3u8Content, strictMode = false) {
+// 过滤可疑的广告内容（委托给 js/ad-filter.js 三层保守去广告引擎）
+function filterAdsFromM3U8(m3u8Content) {
     if (!m3u8Content) return '';
-
-    // 按行分割M3U8内容
-    const lines = m3u8Content.split('\n');
-    const filteredLines = [];
-
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-
-        // 只过滤#EXT-X-DISCONTINUITY标识
-        if (!line.includes('#EXT-X-DISCONTINUITY')) {
-            filteredLines.push(line);
-        }
+    if (typeof window.stripAdGroups === 'function') {
+        return window.stripAdGroups(m3u8Content);
     }
-
-    return filteredLines.join('\n');
+    return m3u8Content;
 }
 
 

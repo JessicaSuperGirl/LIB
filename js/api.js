@@ -81,7 +81,7 @@ async function handleApiRequest(url) {
                 
                 // 添加源信息到每个结果
                 data.list.forEach(item => {
-                    item.source_name = source === 'custom' ? '自定义源' : API_SITES[source].name;
+                    item.source_name = source === 'custom' ? '自定义源' : getSourceDisplayName(source);
                     item.source_code = source;
                     // 对于自定义源，添加API URL信息
                     if (source === 'custom') {
@@ -210,7 +210,7 @@ async function handleApiRequest(url) {
                         actor: videoDetail.vod_actor,
                         remarks: videoDetail.vod_remarks,
                         // 添加源信息
-                        source_name: sourceCode === 'custom' ? '自定义源' : API_SITES[sourceCode].name,
+                        source_name: sourceCode === 'custom' ? '自定义源' : getSourceDisplayName(sourceCode),
                         source_code: sourceCode
                     }
                 });
@@ -360,12 +360,12 @@ async function handleSpecialSourceDetail(id, sourceCode) {
             videoInfo: {
                 title: titleText,
                 desc: descText,
-                source_name: API_SITES[sourceCode].name,
+                source_name: getSourceDisplayName(sourceCode),
                 source_code: sourceCode
             }
         });
     } catch (error) {
-        console.error(`${API_SITES[sourceCode].name}详情获取失败:`, error);
+        console.error(`${getSourceDisplayName(sourceCode)}详情获取失败:`, error);
         throw error;
     }
 }
@@ -411,7 +411,7 @@ async function handleAggregatedSearch(searchQuery) {
             // 为搜索结果添加源信息
             const results = data.list.map(item => ({
                 ...item,
-                source_name: API_SITES[source].name,
+                source_name: getSourceDisplayName(source),
                 source_code: source
             }));
             

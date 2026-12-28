@@ -20,10 +20,90 @@ const SITE_CONFIG = {
     version: '1.1.0'
 };
 
-// API站点配置
-// 空壳设计：不内置任何数据源，部署者需在「设置 → 自定义API」中添加自己的采集站。
-// 这样避免内置源失效/违规带来的维护与合规风险。
-const API_SITES = {};
+// API站点配置（已采用 he-缩写脱敏命名，防止原始站名泄漏）
+const API_SITES = {
+    'he-ty': {
+        api: 'https://tyyszy.com/api.php/provide/vod',
+        name: 'he-ty',
+    },
+    'he-wj': {
+        api: 'https://api.wujinapi.me/api.php/provide/vod',
+        name: 'he-wj',
+    },
+    'he-zd': {
+        api: 'https://api.zuidapi.com/api.php/provide/vod',
+        name: 'he-zd',
+    },
+    'he-bd': {
+        api: 'https://api.apibdzy.com/api.php/provide/vod',
+        name: 'he-bd',
+    },
+    'he-bf': {
+        api: 'https://bfzyapi.com/api.php/provide/vod',
+        name: 'he-bf',
+    },
+    'he-dy': {
+        api: 'http://caiji.dyttzyapi.com/api.php/provide/vod',
+        name: 'he-dy',
+        detail: 'http://caiji.dyttzyapi.com',
+    },
+    'he-ff': {
+        api: 'http://ffzy5.tv/api.php/provide/vod',
+        name: 'he-ff',
+        detail: 'http://ffzy5.tv',
+    },
+    'he-iq': {
+        api: 'https://www.iqiyizyapi.com/api.php/provide/vod',
+        name: 'he-iq',
+    },
+    'he-md': {
+        api: 'https://www.mdzyapi.com/api.php/provide/vod',
+        name: 'he-md',
+    },
+    'he-ik': {
+        api: 'https://ikunzyapi.com/api.php/provide/vod',
+        name: 'he-ik',
+    },
+    'he-lz': {
+        api: 'https://cj.lziapi.com/api.php/provide/vod',
+        name: 'he-lz',
+    },
+    'he-yh': {
+        api: 'https://m3u8.apiyhzy.com/api.php/provide/vod',
+        name: 'he-yh',
+    },
+};
+
+// 读取/保存内置源自定义重命名映射
+function getApiSourceAliases() {
+    try {
+        return JSON.parse(localStorage.getItem('apiSourceAliases') || '{}') || {};
+    } catch (e) {
+        return {};
+    }
+}
+
+function getSourceDisplayName(sourceKey) {
+    if (!sourceKey) return '';
+    const aliases = getApiSourceAliases();
+    if (aliases[sourceKey] && aliases[sourceKey].trim()) {
+        return aliases[sourceKey].trim();
+    }
+    return (API_SITES[sourceKey] && API_SITES[sourceKey].name) || sourceKey;
+}
+
+function setSourceDisplayName(sourceKey, newName) {
+    const aliases = getApiSourceAliases();
+    const cleaned = (newName || '').trim();
+    if (cleaned) {
+        aliases[sourceKey] = cleaned;
+    } else {
+        delete aliases[sourceKey];
+    }
+    try {
+        localStorage.setItem('apiSourceAliases', JSON.stringify(aliases));
+    } catch (e) {}
+}
 
 // 定义合并方法
 function extendAPISites(newSites) {
@@ -33,6 +113,9 @@ function extendAPISites(newSites) {
 // 暴露到全局
 window.API_SITES = API_SITES;
 window.extendAPISites = extendAPISites;
+window.getApiSourceAliases = getApiSourceAliases;
+window.getSourceDisplayName = getSourceDisplayName;
+window.setSourceDisplayName = setSourceDisplayName;
 
 // 公共 CORS 代理兜底：当内置 /proxy/ 不可用（如纯静态部署、未配置后端或代理鉴权失败）时回退
 const FALLBACK_CORS_PROXY = 'https://ciao-cors.is-an.org/';

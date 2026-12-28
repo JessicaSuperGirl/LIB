@@ -17,6 +17,116 @@ const MEDIA_FILE_EXTENSIONS = [
     '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.tiff', '.svg', '.avif', '.heic'
 ];
 const MEDIA_CONTENT_TYPES = ['video/', 'audio/', 'image/'];
+const AD_URL_PATTERN = /adjump|advert|\/ads?\//i;
+const LEAD_AD_MAX_SECONDS = 90;
+const LEAD_AD_MAX_SEGMENTS = 20;
+const INTERSTITIAL_MAX_SECONDS = 30;
+const INTERSTITIAL_NEIGHBOR_MIN_SECONDS = 120;
+
+// 三层保守 M3U8 广告分片过滤（CF Workers 纯 JS，保留时间轴与加密头，兼容 iOS 原生播放）
+function stripAdGroupsFromM3u8(m3u8Content) {
+    if (!m3u8Content) return '';
+    const isDisc = (l) => l.trim() === '#EXT-X-DISCONTINUITY';
+    const isSeg = (l) => { const t = l.trim(); return t !== '' && !t.startsWith('#'); };
+    const isKey = (l) => { const t = l.trim(); return t.startsWith('#EXT-X-KEY') || t.startsWith('#EXT-X-MAP'); };
+
+    const stripMarked = (text) => {
+        const lines = text.split('\n');
+        const drop = new Array(lines.length).fill(false);
+        let i = 0;
+        while (i < lines.length) {
+            if (!isDisc(lines[i])) { i += 1; continue; }
+            let j = i + 1, count = 0, allAd = true;
+            while (j < lines.length && !isDisc(lines[j])) {
+                if (isSeg(lines[j])) {
+                    count += 1;
+                    if (!AD_URL_PATTERN.test(lines[j].trim())) allAd = false;
+                }
+                j += 1;
+            }
+            if (count > 0 && allAd) {
+                drop[i] = true;
+                for (let k = i + 1; k < j; k++) if (!isKey(lines[k])) drop[k] = true;
+            }
+            i = j;
+        }
+        return drop.some(Boolean) ? lines.filter((_, idx) => !drop[idx]).join('\n') : text;
+    };
+
+    const stripInterstitial = (text) => {
+        const lines = text.split('\n');
+        const discIdx = [];
+        for (let i = 0; i < lines.length; i++) if (isDisc(lines[i])) discIdx.push(i);
+        const bounds = [0, ...discIdx, lines.length];
+        const groups = [];
+        for (let k = 0; k < bounds.length - 1; k++) {
+            const start = k === 0 ? 0 : bounds[k] + 1;
+            const end = bounds[k + 1];
+            let seconds = 0, count = 0;
+            for (let idx = start; idx < end; idx++) {
+                const m = lines[idx].trim().match(/^#EXTINF:([\d.]+)/);
+                if (m) seconds += parseFloat(m[1]) || 0;
+                else if (isSeg(lines[idx])) count += 1;
+            }
+            groups.push({ start, end, discLine: k === 0 ? -1 : bounds[k], seconds, count });
+        }
+        const drop = new Array(lines.length).fill(false);
+        for (let k = 1; k < groups.length; k++) {
+            const g = groups[k], prev = groups[k - 1], next = groups[k + 1];
+            if (g.count === 0 || g.discLine < 0) continue;
+            if (g.seconds <= 0 || g.seconds > INTERSTITIAL_MAX_SECONDS) continue;
+            if (!prev || prev.seconds < INTERSTITIAL_NEIGHBOR_MIN_SECONDS) continue;
+            if (!next || next.seconds < INTERSTITIAL_NEIGHBOR_MIN_SECONDS) continue;
+            drop[g.discLine] = true;
+            for (let idx = g.start; idx < g.end; idx++) if (!isKey(lines[idx])) drop[idx] = true;
+        }
+        return drop.some(Boolean) ? lines.filter((_, idx) => !drop[idx]).join('\n') : text;
+    };
+
+    const stripLeading = (text) => {
+        const lines = text.split('\n');
+        const firstSeg = lines.findIndex(isSeg);
+        if (firstSeg <= 0) return text;
+        const kept = lines.filter((l, idx) => !(idx < firstSeg && isDisc(l)));
+        return kept.length === lines.length ? text : kept.join('\n');
+    };
+
+    const stripLead = (text) => {
+        const lines = text.split('\n');
+        const discIdx = [];
+        for (let i = 0; i < lines.length; i++) if (isDisc(lines[i])) discIdx.push(i);
+        if (discIdx.length >= 4) {
+            const sizeOf = (from, to) => {
+                let c = 0;
+                for (let k = from; k < to; k++) if (isSeg(lines[k])) c += 1;
+                return c;
+            };
+            const leadSize = sizeOf(discIdx[0] + 1, discIdx[1]);
+            const others = [];
+            for (let g = 1; g < discIdx.length; g++) {
+                others.push(sizeOf(discIdx[g] + 1, g + 1 < discIdx.length ? discIdx[g + 1] : lines.length));
+            }
+            others.sort((a, b) => a - b);
+            const median = others[Math.floor(others.length / 2)];
+            if (Math.abs(leadSize - median) <= Math.max(3, median * 0.5)) return text;
+        }
+        const firstDisc = discIdx[0];
+        if (firstDisc === undefined || lines.slice(0, firstDisc).some(isSeg)) return text;
+        const nextDisc = discIdx.slice(1).find((idx) => idx > firstDisc);
+        if (nextDisc === undefined) return text;
+        let seconds = 0, count = 0;
+        for (let idx = firstDisc + 1; idx < nextDisc; idx++) {
+            const m = lines[idx].trim().match(/^#EXTINF:([\d.]+)/);
+            if (m) seconds += parseFloat(m[1]) || 0;
+            else if (isSeg(lines[idx])) count += 1;
+        }
+        if (count === 0 || count > LEAD_AD_MAX_SEGMENTS || seconds <= 0 || seconds > LEAD_AD_MAX_SECONDS) return text;
+        const kept = lines.filter((l, idx) => (idx < firstDisc || idx >= nextDisc) || isKey(l));
+        return stripLeading(kept.join('\n'));
+    };
+
+    return stripLeading(stripLead(stripInterstitial(stripMarked(m3u8Content))));
+}
 // --- 常量结束 ---
 
 // --- SSRF 防护 ---
@@ -78,7 +188,7 @@ export async function onRequest(context) {
     const DEBUG_ENABLED = (env.DEBUG === 'true');
     const CACHE_TTL = parseInt(env.CACHE_TTL || '86400'); // 默认 24 小时
     const MAX_RECURSION = parseInt(env.MAX_RECURSION || '5'); // 默认 5 层
-    // 广告过滤已移至播放器处理，代理不再执行
+    const FILTER_ADS_ENABLED = (env.FILTER_ADS !== 'false') && (url.searchParams.get('adFilter') !== '0');
     let USER_AGENTS = [ // 提供一个基础的默认值
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
     ];
@@ -341,8 +451,9 @@ export async function onRequest(context) {
 
     // 处理媒体 M3U8 播放列表 (包含视频/音频片段)
     function processMediaPlaylist(url, content) {
+        const cleanedContent = FILTER_ADS_ENABLED ? stripAdGroupsFromM3u8(content) : content;
         const baseUrl = getBaseUrl(url);
-        const lines = content.split('\n');
+        const lines = cleanedContent.split('\n');
         const output = [];
 
         for (let i = 0; i < lines.length; i++) {
