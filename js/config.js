@@ -17,18 +17,13 @@ const SITE_CONFIG = {
     url: 'https://libretv.is-an.org',
     description: '免费在线视频搜索与观看平台',
     logo: 'image/logo.png',
-    version: '1.0.3'
+    version: '1.1.0'
 };
 
 // API站点配置
-const API_SITES = {
-    testSource: {
-        api: 'https://www.example.com/api.php/provide/vod',
-        name: '空内容测试源',
-        adult: true
-    }
-    //ARCHIVE https://telegra.ph/APIs-08-12
-};
+// 空壳设计：不内置任何数据源，部署者需在「设置 → 自定义API」中添加自己的采集站。
+// 这样避免内置源失效/违规带来的维护与合规风险。
+const API_SITES = {};
 
 // 定义合并方法
 function extendAPISites(newSites) {
@@ -38,6 +33,21 @@ function extendAPISites(newSites) {
 // 暴露到全局
 window.API_SITES = API_SITES;
 window.extendAPISites = extendAPISites;
+
+// 公共 CORS 代理兜底：当内置 /proxy/ 不可用（如纯静态部署、未配置后端或代理鉴权失败）时回退
+const FALLBACK_CORS_PROXY = 'https://ciao-cors.is-an.org/';
+window.FALLBACK_CORS_PROXY = FALLBACK_CORS_PROXY;
+
+// 豆瓣/视频海报图片加载方式（可选）：
+//   'direct'  = 直连（默认，速度最快，但部分网络/代理下会被 418）
+//   'builtin' = 内置 /proxy/（需后端已部署且已配置密码）
+//   'cors'    = 公共 CORS 代理（ciao-cors，任何部署环境可用）
+//   'custom'  = 用户自定义代理
+const IMAGE_PROXY_MODE = 'builtin'; // 本地调试用：默认走内置代理避免豆瓣直连418；部署前请改回 'direct'（保持用户在设置中可选）
+// 自定义代理模板：直接拼接编码后的图片地址，或写 {url} 占位符由系统替换
+const CUSTOM_IMAGE_PROXY = '';
+window.IMAGE_PROXY_MODE = localStorage.getItem('imageProxyMode') || IMAGE_PROXY_MODE;
+try { window.CUSTOM_IMAGE_PROXY = localStorage.getItem('customImageProxy') || CUSTOM_IMAGE_PROXY; } catch (e) {}
 
 
 // 添加聚合搜索的配置选项
