@@ -31,6 +31,7 @@ document.addEventListener('DOMContentLoaded', function () {
         // 默认选中过滤开关
         localStorage.setItem('yellowFilterEnabled', 'true');
         localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, 'true');
+        localStorage.setItem('duanjuOnlyEnabled', 'true');
 
         // 默认启用豆瓣功能
         localStorage.setItem('doubanEnabled', 'true');
@@ -43,6 +44,11 @@ document.addEventListener('DOMContentLoaded', function () {
     } else if (validSelected.length !== selectedAPIs.length) {
         selectedAPIs = validSelected;
         localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
+    }
+
+    // 兼容旧用户首次进入短剧版：默认开启「仅显示短剧」
+    if (localStorage.getItem('duanjuOnlyEnabled') === null) {
+        localStorage.setItem('duanjuOnlyEnabled', 'true');
     }
 
     // 初始化API复选框
@@ -67,6 +73,12 @@ document.addEventListener('DOMContentLoaded', function () {
     const adFilterToggle = document.getElementById('adFilterToggle');
     if (adFilterToggle) {
         adFilterToggle.checked = localStorage.getItem(PLAYER_CONFIG.adFilteringStorage) !== 'false'; // 默认为true
+    }
+
+    // 设置「仅显示短剧」开关初始状态（默认开启）
+    const duanjuOnlyToggle = document.getElementById('duanjuOnlyToggle');
+    if (duanjuOnlyToggle) {
+        duanjuOnlyToggle.checked = localStorage.getItem('duanjuOnlyEnabled') !== 'false';
     }
 
     // 设置事件监听器
@@ -605,6 +617,18 @@ function setupEventListeners() {
             localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, e.target.checked);
         });
     }
+
+    // 「仅显示短剧」开关事件绑定
+    const duanjuOnlyToggle = document.getElementById('duanjuOnlyToggle');
+    if (duanjuOnlyToggle) {
+        duanjuOnlyToggle.addEventListener('change', function (e) {
+            localStorage.setItem('duanjuOnlyEnabled', e.target.checked ? 'true' : 'false');
+            const input = document.getElementById('searchInput');
+            if (input && input.value.trim() && !document.getElementById('resultsArea').classList.contains('hidden')) {
+                search();
+            }
+        });
+    }
 }
 
 // 重置搜索区域
@@ -633,11 +657,11 @@ function resetSearchArea() {
     try {
         window.history.pushState(
             {},
-            `LibreTV - 免费在线视频搜索与观看平台`,
+            `He-Duanju - 精彩短剧在线搜索与观看平台`,
             `/`
         );
         // 更新页面标题
-        document.title = `LibreTV - 免费在线视频搜索与观看平台`;
+        document.title = `He-Duanju - 精彩短剧在线搜索与观看平台`;
     } catch (e) {
         console.error('更新浏览器历史失败:', e);
     }
@@ -714,19 +738,39 @@ async function search() {
             return true;
         });
 
+        // 处理黄色内容过滤
+        const yellowFilterEnabled = localStorage.getItem('yellowFilterEnabled') === 'true';
+        if (yellowFilterEnabled) {
+            const banned = ['伦理片', '福利', '里番动漫', '门事件', '萝莉少女', '制服诱惑', '国产传媒', 'cosplay', '黑丝诱惑', '无码', '日本无码', '有码', '日本有码', 'SWAG', '网红主播', '色情片', '同性片', '福利视频', '福利片'];
+            allResults = allResults.filter(item => {
+                const typeName = item.type_name || '';
+                return !banned.some(keyword => typeName.includes(keyword));
+            });
+        }
+
+        // 记录短剧过滤前的总数，用于空结果一键切换提示
+        const totalBeforeDuanjuFilter = allResults.length;
+        const duanjuOnlyEnabled = localStorage.getItem('duanjuOnlyEnabled') !== 'false';
+        const isDuanju = typeof isShortDramaItem === 'function' ? isShortDramaItem : () => false;
+
+        if (duanjuOnlyEnabled) {
+            allResults = allResults.filter(isDuanju);
+        }
+
         // 限制最大结果数量（避免一次渲染过多卡片）
         const maxResults = (typeof AGGREGATED_SEARCH_CONFIG !== 'undefined' && AGGREGATED_SEARCH_CONFIG.maxResults) || 10000;
         if (allResults.length > maxResults) {
             allResults = allResults.slice(0, maxResults);
         }
 
-        // 对搜索结果进行排序：按名称优先，名称相同时按接口源排序
+        // 排序：短剧分类结果优先置顶，其次按名称、来源排序
         allResults.sort((a, b) => {
-            // 首先按照视频名称排序
+            const aShort = isDuanju(a) ? 1 : 0;
+            const bShort = isDuanju(b) ? 1 : 0;
+            if (aShort !== bShort) return bShort - aShort;
+
             const nameCompare = (a.vod_name || '').localeCompare(b.vod_name || '');
             if (nameCompare !== 0) return nameCompare;
-            
-            // 如果名称相同，则按照来源排序
             return (a.source_name || '').localeCompare(b.source_name || '');
         });
 
@@ -751,14 +795,18 @@ async function search() {
 
         // 如果没有结果
         if (!allResults || allResults.length === 0) {
+            const extraHint = duanjuOnlyEnabled && totalBeforeDuanjuFilter > 0
+                ? `<p class="mt-2 text-sm text-blue-400">当前已开启「仅显示短剧」，已过滤掉 ${totalBeforeDuanjuFilter} 条非短剧结果。</p>
+                   <button type="button" onclick="localStorage.setItem('duanjuOnlyEnabled','false'); const t=document.getElementById('duanjuOnlyToggle'); if(t) t.checked=false; search();" class="mt-3 px-4 py-2 bg-[#222] hover:bg-[#333] border border-[#444] text-white text-sm rounded-lg transition-colors">关闭「仅显示短剧」查看全部结果</button>`
+                : `<p class="mt-1 text-sm text-gray-500">请尝试其他关键词或更换数据源</p>`;
             resultsDiv.innerHTML = `
                 <div class="col-span-full text-center py-16">
                     <svg class="mx-auto h-12 w-12 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
                               d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
-                    <h3 class="mt-2 text-lg font-medium text-gray-400">没有找到匹配的结果</h3>
-                    <p class="mt-1 text-sm text-gray-500">请尝试其他关键词或更换数据源</p>
+                    <h3 class="mt-2 text-lg font-medium text-gray-400">没有找到匹配的短剧结果</h3>
+                    ${extraHint}
                 </div>
             `;
             hideLoading();
@@ -772,24 +820,14 @@ async function search() {
             // 使用HTML5 History API更新URL，不刷新页面
             window.history.pushState(
                 { search: query },
-                `搜索: ${query} - LibreTV`,
+                `搜索: ${query} - He-Duanju`,
                 `/s=${encodedQuery}`
             );
             // 更新页面标题
-            document.title = `搜索: ${query} - LibreTV`;
+            document.title = `搜索: ${query} - He-Duanju`;
         } catch (e) {
             console.error('更新浏览器历史失败:', e);
             // 如果更新URL失败，继续执行搜索
-        }
-
-        // 处理搜索结果过滤：如果启用了黄色内容过滤，则过滤掉分类含有敏感内容的项目
-        const yellowFilterEnabled = localStorage.getItem('yellowFilterEnabled') === 'true';
-        if (yellowFilterEnabled) {
-            const banned = ['伦理片', '福利', '里番动漫', '门事件', '萝莉少女', '制服诱惑', '国产传媒', 'cosplay', '黑丝诱惑', '无码', '日本无码', '有码', '日本有码', 'SWAG', '网红主播', '色情片', '同性片', '福利视频', '福利片'];
-            allResults = allResults.filter(item => {
-                const typeName = item.type_name || '';
-                return !banned.some(keyword => typeName.includes(keyword));
-            });
         }
 
         // 添加XSS保护，使用textContent和属性转义
@@ -1328,6 +1366,8 @@ async function exportConfig() {
         'selectedAPIs',
         'customAPIs',
         'yellowFilterEnabled',
+        'duanjuOnlyEnabled',
+        'apiSourceAliases',
         'adFilteringEnabled',
         'doubanEnabled',
         'hasInitializedDefaults'
@@ -1360,7 +1400,7 @@ async function exportConfig() {
     config['hash'] = await sha256(JSON.stringify(config['data']));  // 计算数据的哈希值，用于校验
 
     // 将配置数据保存为 JSON 文件
-    saveStringAsFile(JSON.stringify(config), 'LibreTV-Settings_' + times + '.json');
+    saveStringAsFile(JSON.stringify(config), 'He-Duanju-Settings_' + times + '.json');
 }
 
 // 将字符串保存为文件

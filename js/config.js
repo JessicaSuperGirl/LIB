@@ -13,14 +13,31 @@ const PASSWORD_CONFIG = {
 
 // 网站信息配置
 const SITE_CONFIG = {
-    name: 'LibreTV',
-    url: 'https://libretv.is-an.org',
-    description: '免费在线视频搜索与观看平台',
+    name: 'He-Duanju',
+    url: '',
+    description: '精彩短剧在线搜索与观看平台',
     logo: 'image/logo.png',
-    version: '1.1.0'
+    version: '1.2.0'
 };
 
-// API站点配置（已采用 he-缩写脱敏命名，防止原始站名泄漏）
+// 短剧识别与过滤配置
+const DUANJU_CONFIG = {
+    onlyStorage: 'duanjuOnlyEnabled',
+    typePattern: /短剧|爽剧|爽文|微短剧|反转|逆袭|脑洞|女频|古装仙侠|现代都市|ai短剧|擦边短剧/i,
+    titlePattern: /短剧/i
+};
+
+function isShortDramaItem(item) {
+    if (!item) return false;
+    const typeName = String(item.type_name || '');
+    const title = String(item.vod_name || '');
+    return DUANJU_CONFIG.typePattern.test(typeName) || DUANJU_CONFIG.titlePattern.test(title);
+}
+
+window.DUANJU_CONFIG = DUANJU_CONFIG;
+window.isShortDramaItem = isShortDramaItem;
+
+// API站点配置（11 个实测在线短剧源，全部采用 he-缩写脱敏命名）
 const API_SITES = {
     'he-ty': {
         api: 'https://tyyszy.com/api.php/provide/vod',
@@ -67,10 +84,6 @@ const API_SITES = {
     'he-lz': {
         api: 'https://cj.lziapi.com/api.php/provide/vod',
         name: 'he-lz',
-    },
-    'he-yh': {
-        api: 'https://m3u8.apiyhzy.com/api.php/provide/vod',
-        name: 'he-yh',
     },
 };
 

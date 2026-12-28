@@ -1,0 +1,84 @@
+/* He-Duanju PWA & iOS 主屏幕体验适配样式（零功能侵入） */
+:root {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+}
+
+html,
+body {
+    background-color: #0f1622;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+}
+
+button,
+a,
+input,
+select,
+label {
+    touch-action: manipulation;
+}
+
+/* 防止 iOS Safari 聚焦输入框时强制缩放页面 */
+@media (max-width: 768px) {
+    input[type="text"],
+    input[type="password"],
+    input[type="search"],
+    input[type="url"],
+    select,
+    textarea {
+        font-size: 16px !important;
+    }
+}
+
+/* 首页顶部悬浮按钮（历史 / 设置）适配灵动岛与刘海屏 */
+.pwa-safe-top-left {
+    top: calc(1rem + var(--safe-top)) !important;
+    left: calc(1rem + var(--safe-left)) !important;
+}
+
+.pwa-safe-top-right {
+    top: calc(1rem + var(--safe-top)) !important;
+    right: calc(1rem + var(--safe-right)) !important;
+}
+
+/* 首页主容器适配顶部状态栏安全区 */
+.pwa-safe-main {
+    padding-top: calc(2rem + var(--safe-top));
+    min-height: 100dvh;
+    height: auto !important;
+}
+
+/* 侧边抽屉（历史 / 设置）安全区与惯性滚动 */
+#historyPanel,
+#settingsPanel {
+    padding-top: calc(1.5rem + var(--safe-top));
+    padding-bottom: calc(1.5rem + var(--safe-bottom));
+    -webkit-overflow-scrolling: touch;
+}
+
+/* 播放页 / 关于页顶栏安全区 */
+.player-header-fixed,
+.pwa-safe-header {
+    padding-top: calc(0.85rem + var(--safe-top)) !important;
+    padding-left: calc(1rem + var(--safe-left)) !important;
+    padding-right: calc(1rem + var(--safe-right)) !important;
+}
+
+/* 底部安全区（防止被 iPhone Home Indicator 遮挡） */
+.footer {
+    padding-bottom: calc(1.5rem + var(--safe-bottom));
+}
+
+/* Toast 避开状态栏 */
+#toast {
+    top: calc(1rem + var(--safe-top));
+}
+
+/* iOS 独立桌面 App 模式下优化滚动与视口 */
+html.pwa-standalone body {
+    min-height: 100dvh;
+}
