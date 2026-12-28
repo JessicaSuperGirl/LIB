@@ -18,37 +18,38 @@ function getDefaultBuiltinAPIKeys() {
 
 // 页面初始化
 document.addEventListener('DOMContentLoaded', function () {
-    // 先校验并初始化默认选中源（首次访问或旧配置无有效源时，默认全选内置源）
+    // 版本化迁移：确保旧缓存用户升级到短剧版时自动启用全部 8 个有效短剧源并修复图片代理模式
     const defaultKeys = getDefaultBuiltinAPIKeys();
-    const validSelected = Array.isArray(selectedAPIs)
-        ? selectedAPIs.filter(k => (API_SITES[k] && !API_SITES[k].adult) || (typeof k === 'string' && k.startsWith('custom_')))
-        : [];
+    const INIT_VER = 'he-duanju-v2';
+    const currentVer = localStorage.getItem('heDuanjuInitVersion');
 
-    if (!localStorage.getItem('hasInitializedDefaults')) {
-        selectedAPIs = defaultKeys.slice();
+    if (currentVer !== INIT_VER) {
+        const customSelected = Array.isArray(selectedAPIs)
+            ? selectedAPIs.filter(k => typeof k === 'string' && k.startsWith('custom_'))
+            : [];
+        selectedAPIs = Array.from(new Set(defaultKeys.concat(customSelected)));
         localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
-
-        // 默认选中过滤开关
-        localStorage.setItem('yellowFilterEnabled', 'true');
-        localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, 'true');
-        localStorage.setItem('duanjuOnlyEnabled', 'true');
-
-        // 默认启用豆瓣功能
-        localStorage.setItem('doubanEnabled', 'true');
-
-        // 标记已初始化默认值
+        localStorage.setItem('yellowFilterEnabled', localStorage.getItem('yellowFilterEnabled') ?? 'true');
+        localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, localStorage.getItem(PLAYER_CONFIG.adFilteringStorage) ?? 'true');
+        localStorage.setItem('duanjuOnlyEnabled', localStorage.getItem('duanjuOnlyEnabled') ?? 'true');
+        localStorage.setItem('doubanEnabled', localStorage.getItem('doubanEnabled') ?? 'true');
+        if (localStorage.getItem('imageProxyMode') === 'builtin') {
+            localStorage.setItem('imageProxyMode', 'direct');
+            window.IMAGE_PROXY_MODE = 'direct';
+        }
         localStorage.setItem('hasInitializedDefaults', 'true');
-    } else if (validSelected.length === 0 && defaultKeys.length > 0 && customAPIs.length === 0) {
-        selectedAPIs = defaultKeys.slice();
-        localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
-    } else if (validSelected.length !== selectedAPIs.length) {
-        selectedAPIs = validSelected;
-        localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
-    }
-
-    // 兼容旧用户首次进入短剧版：默认开启「仅显示短剧」
-    if (localStorage.getItem('duanjuOnlyEnabled') === null) {
-        localStorage.setItem('duanjuOnlyEnabled', 'true');
+        localStorage.setItem('heDuanjuInitVersion', INIT_VER);
+    } else {
+        const validSelected = Array.isArray(selectedAPIs)
+            ? selectedAPIs.filter(k => (API_SITES[k] && !API_SITES[k].adult) || (typeof k === 'string' && k.startsWith('custom_')))
+            : [];
+        if (validSelected.length === 0 && defaultKeys.length > 0 && customAPIs.length === 0) {
+            selectedAPIs = defaultKeys.slice();
+            localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
+        } else if (validSelected.length !== selectedAPIs.length) {
+            selectedAPIs = validSelected;
+            localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
+        }
     }
 
     // 初始化API复选框
@@ -857,9 +858,10 @@ async function search() {
                         <div class="relative flex-shrink-0 search-card-img-container">
                             <img src="${escapeHtmlAttr(imgCfg.primary)}" alt="${safeName}" 
                                  class="h-full w-full object-cover transition-transform hover:scale-110" 
+                                 referrerpolicy="no-referrer"
                                  onerror="window.handleImageError(this)"
                                  data-fallback="${imgCfg.fallback}"
-                                 data-placeholder="https://via.placeholder.com/300x450?text=无封面"
+                                 data-placeholder="image/nomedia.png"
                                  loading="lazy">
                             <div class="absolute inset-0 bg-gradient-to-r from-black/30 to-transparent"></div>
                         </div>` : ''}

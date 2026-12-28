@@ -1,5 +1,6 @@
 /* He-Duanju PWA & iOS 主屏幕体验适配样式（零功能侵入） */
 :root {
+    color-scheme: dark;
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -10,6 +11,8 @@ html,
 body {
     background-color: #0f1622;
     overscroll-behavior-y: none;
+    overflow-x: hidden;
+    max-width: 100%;
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
 }
@@ -34,20 +37,15 @@ label {
     }
 }
 
-/* 首页顶部悬浮按钮（历史 / 设置）适配灵动岛与刘海屏 */
-.pwa-safe-top-left {
-    top: calc(1rem + var(--safe-top)) !important;
-    left: calc(1rem + var(--safe-left)) !important;
+/* 首页顶部栏：常规文档流布局，左右按钮对称，绝不遮挡 Logo 或溢出屏幕 */
+.pwa-topbar {
+    padding-top: calc(0.75rem + var(--safe-top));
+    padding-left: calc(1rem + var(--safe-left));
+    padding-right: calc(1rem + var(--safe-right));
 }
 
-.pwa-safe-top-right {
-    top: calc(1rem + var(--safe-top)) !important;
-    right: calc(1rem + var(--safe-right)) !important;
-}
-
-/* 首页主容器适配顶部状态栏安全区 */
+/* 首页主容器 */
 .pwa-safe-main {
-    padding-top: calc(2rem + var(--safe-top));
     min-height: 100dvh;
     height: auto !important;
 }
@@ -78,7 +76,7 @@ label {
     top: calc(1rem + var(--safe-top));
 }
 
-/* iOS 独立桌面 App 模式下优化滚动与视口 */
+/* iOS 独立桌面 App 模式下优化视口 */
 html.pwa-standalone body {
     min-height: 100dvh;
 }

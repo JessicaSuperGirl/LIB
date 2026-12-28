@@ -23,8 +23,8 @@ const SITE_CONFIG = {
 // 短剧识别与过滤配置
 const DUANJU_CONFIG = {
     onlyStorage: 'duanjuOnlyEnabled',
-    typePattern: /短剧|爽剧|爽文|微短剧|反转|逆袭|脑洞|女频|古装仙侠|现代都市|ai短剧|擦边短剧/i,
-    titlePattern: /短剧/i
+    typePattern: /短剧|爽剧|爽文|微短剧|漫剧|反转|逆袭|脑洞|女频|古装仙侠|现代都市|闪婚|甜宠|战神|神豪|赘婿|萌宝|重生|擦边短剧/i,
+    titlePattern: /短剧|漫剧/i
 };
 
 function isShortDramaItem(item) {
@@ -37,28 +37,8 @@ function isShortDramaItem(item) {
 window.DUANJU_CONFIG = DUANJU_CONFIG;
 window.isShortDramaItem = isShortDramaItem;
 
-// API站点配置（11 个实测在线短剧源，全部采用 he-缩写脱敏命名）
+// API站点配置（8 个实测支持搜索且短剧精准的在线源，已剔除关闭搜索/全库乱返源，全部 he-缩写脱敏）
 const API_SITES = {
-    'he-ty': {
-        api: 'https://tyyszy.com/api.php/provide/vod',
-        name: 'he-ty',
-    },
-    'he-wj': {
-        api: 'https://api.wujinapi.me/api.php/provide/vod',
-        name: 'he-wj',
-    },
-    'he-zd': {
-        api: 'https://api.zuidapi.com/api.php/provide/vod',
-        name: 'he-zd',
-    },
-    'he-bd': {
-        api: 'https://api.apibdzy.com/api.php/provide/vod',
-        name: 'he-bd',
-    },
-    'he-bf': {
-        api: 'https://bfzyapi.com/api.php/provide/vod',
-        name: 'he-bf',
-    },
     'he-dy': {
         api: 'http://caiji.dyttzyapi.com/api.php/provide/vod',
         name: 'he-dy',
@@ -69,21 +49,29 @@ const API_SITES = {
         name: 'he-ff',
         detail: 'http://ffzy5.tv',
     },
-    'he-iq': {
-        api: 'https://www.iqiyizyapi.com/api.php/provide/vod',
-        name: 'he-iq',
-    },
     'he-md': {
         api: 'https://www.mdzyapi.com/api.php/provide/vod',
         name: 'he-md',
+    },
+    'he-lz': {
+        api: 'https://cj.lziapi.com/api.php/provide/vod',
+        name: 'he-lz',
     },
     'he-ik': {
         api: 'https://ikunzyapi.com/api.php/provide/vod',
         name: 'he-ik',
     },
-    'he-lz': {
-        api: 'https://cj.lziapi.com/api.php/provide/vod',
-        name: 'he-lz',
+    'he-iq': {
+        api: 'https://www.iqiyizyapi.com/api.php/provide/vod',
+        name: 'he-iq',
+    },
+    'he-bf': {
+        api: 'https://bfzyapi.com/api.php/provide/vod',
+        name: 'he-bf',
+    },
+    'he-bd': {
+        api: 'https://api.apibdzy.com/api.php/provide/vod',
+        name: 'he-bd',
     },
 };
 
@@ -139,11 +127,60 @@ window.FALLBACK_CORS_PROXY = FALLBACK_CORS_PROXY;
 //   'builtin' = 内置 /proxy/（需后端已部署且已配置密码）
 //   'cors'    = 公共 CORS 代理（ciao-cors，任何部署环境可用）
 //   'custom'  = 用户自定义代理
-const IMAGE_PROXY_MODE = 'builtin'; // 本地调试用：默认走内置代理避免豆瓣直连418；部署前请改回 'direct'（保持用户在设置中可选）
+const IMAGE_PROXY_MODE = 'direct'; // 短剧封面均为标准 HTTPS，默认直连最快，失败自动回退内置代理 /proxy/
 // 自定义代理模板：直接拼接编码后的图片地址，或写 {url} 占位符由系统替换
 const CUSTOM_IMAGE_PROXY = '';
 window.IMAGE_PROXY_MODE = localStorage.getItem('imageProxyMode') || IMAGE_PROXY_MODE;
 try { window.CUSTOM_IMAGE_PROXY = localStorage.getItem('customImageProxy') || CUSTOM_IMAGE_PROXY; } catch (e) {}
+
+// 全局图片代理与兜底工具（所有页面共享，确保首页推荐、搜索卡片与播放换源封面均可稳定加载）
+const IMAGE_PROXY_BUILDERS = {
+    direct: u => u,
+    builtin: u => (window.ProxyAuth && window.ProxyAuth.addAuthToProxyUrl)
+        ? window.ProxyAuth.addAuthToProxyUrl(PROXY_URL + encodeURIComponent(u))
+        : PROXY_URL + encodeURIComponent(u),
+    cors: u => (window.FALLBACK_CORS_PROXY || '') + encodeURIComponent(u),
+    custom: u => {
+        const tpl = (window.CUSTOM_IMAGE_PROXY || '').trim();
+        if (!tpl) return null;
+        return tpl.indexOf('{url}') !== -1 ? tpl.replace('{url}', encodeURIComponent(u)) : tpl + encodeURIComponent(u);
+    }
+};
+const IMAGE_PROXY_ORDER = ['direct', 'builtin', 'cors', 'custom'];
+
+function buildImageProxyConfig(u) {
+    const mode = window.IMAGE_PROXY_MODE || 'direct';
+    let primary = IMAGE_PROXY_BUILDERS[mode] ? IMAGE_PROXY_BUILDERS[mode](u) : null;
+    if (!primary) primary = u;
+    const candidates = IMAGE_PROXY_ORDER
+        .filter(m => m !== mode)
+        .map(m => IMAGE_PROXY_BUILDERS[m](u))
+        .filter(Boolean);
+    return { primary, fallback: encodeURIComponent(JSON.stringify(candidates)) };
+}
+
+function escapeHtmlAttr(s) {
+    return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+}
+
+window.buildImageProxyConfig = buildImageProxyConfig;
+window.escapeHtmlAttr = escapeHtmlAttr;
+window.handleImageError = function (img) {
+    try {
+        const arr = JSON.parse(decodeURIComponent(img.getAttribute('data-fallback') || ''));
+        if (Array.isArray(arr) && arr.length) {
+            img.src = arr.shift();
+            img.setAttribute('data-fallback', encodeURIComponent(JSON.stringify(arr)));
+            return;
+        }
+    } catch (e) {}
+    img.src = img.getAttribute('data-placeholder') || 'image/nomedia.png';
+    img.onerror = null;
+};
 
 
 // 添加聚合搜索的配置选项
@@ -161,7 +198,7 @@ const API_CONFIG = {
         // 只拼接参数部分，不再包含 /api.php/provide/vod/
         path: '?ac=videolist&wd=',
         pagePath: '?ac=videolist&wd={query}&pg={page}',
-        maxPages: 50, // 最大获取页数
+        maxPages: 3, // 单源最多抓取 3 页，防止并发风暴触发 CF/浏览器限流
         headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
             'Accept': 'application/json'

@@ -112,9 +112,11 @@ async function sha256(message) {
 function showPasswordModal() {
     const passwordModal = document.getElementById('passwordModal');
     if (passwordModal) {
-        // 防止出现豆瓣区域滚动条
-        document.getElementById('doubanArea').classList.add('hidden');
-        document.getElementById('passwordCancelBtn').classList.add('hidden');
+        // 防止出现推荐区域滚动条
+        const recArea = document.getElementById('doubanArea');
+        if (recArea) recArea.classList.add('hidden');
+        const cancelBtn = document.getElementById('passwordCancelBtn');
+        if (cancelBtn) cancelBtn.classList.add('hidden');
 
         // 检查是否需要强制设置密码
         if (isPasswordRequired()) {
@@ -138,7 +140,7 @@ function showPasswordModal() {
             const title = passwordModal.querySelector('h2');
             const description = passwordModal.querySelector('p');
             if (title) title.textContent = '访问验证';
-            if (description) description.textContent = '请输入密码继续访问';
+            if (description) description.textContent = '请输入神秘邀请码继续访问';
             
             const form = passwordModal.querySelector('form');
             if (form) form.style.display = 'block';
@@ -174,10 +176,9 @@ function hidePasswordModal() {
 
         passwordModal.style.display = 'none';
 
-        // 如果启用豆瓣区域则显示豆瓣区域
-        if (localStorage.getItem('doubanEnabled') === 'true') {
-            document.getElementById('doubanArea').classList.remove('hidden');
-            initDouban();
+        // 验证通过后恢复首页热门短剧推荐区域
+        if (typeof window.updateDoubanVisibility === 'function') {
+            window.updateDoubanVisibility();
         }
     }
 }

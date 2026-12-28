@@ -367,38 +367,51 @@ export async function onRequest(context) {
         return `/proxy/${encodeURIComponent(targetUrl)}`;
     }
 
-    // 获取远程内容及其类型
+    // 判断响应是否应按二进制流透传（图片/音视频分片等不可做 response.text()，否则字节损坏）
+    function isBinaryResponse(targetUrl, contentType) {
+        const ct = (contentType || '').toLowerCase();
+        if (ct.includes('mpegurl') || ct.includes('json') || ct.includes('xml') || ct.startsWith('text/') || ct.includes('javascript')) {
+            return false;
+        }
+        if (ct.startsWith('image/') || ct.startsWith('video/') || ct.startsWith('audio/') || ct.includes('octet-stream') || ct.startsWith('font/')) {
+            return true;
+        }
+        return isMediaFile(targetUrl, ct);
+    }
+
+    // 获取远程内容及其类型（自动区分文本与二进制流）
     async function fetchContentWithType(targetUrl) {
+        const parsedTarget = new URL(targetUrl);
+        const isDouban = parsedTarget.hostname.endsWith('doubanio.com') || parsedTarget.hostname.endsWith('douban.com');
         const headers = new Headers({
             'User-Agent': getRandomUserAgent(),
             'Accept': '*/*',
-            // 尝试传递一些原始请求的头信息
             'Accept-Language': request.headers.get('Accept-Language') || 'zh-CN,zh;q=0.9,en;q=0.8',
-            // 尝试设置 Referer 为目标网站的域名，或者传递原始 Referer
-            'Referer': request.headers.get('Referer') || new URL(targetUrl).origin
+            'Referer': isDouban ? 'https://movie.douban.com/' : parsedTarget.origin
         });
 
         try {
-            // 直接请求目标 URL
             logDebug(`开始直接请求: ${targetUrl}`);
-            // Cloudflare Functions 的 fetch 默认支持重定向
             const response = await fetch(targetUrl, { headers, redirect: 'follow' });
 
             if (!response.ok) {
-                 const errorBody = await response.text().catch(() => '');
-                 logDebug(`请求失败: ${response.status} ${response.statusText} - ${targetUrl}`);
-                 throw new Error(`HTTP error ${response.status}: ${response.statusText}. URL: ${targetUrl}. Body: ${errorBody.substring(0, 150)}`);
+                const errorBody = await response.text().catch(() => '');
+                logDebug(`请求失败: ${response.status} ${response.statusText} - ${targetUrl}`);
+                throw new Error(`HTTP error ${response.status}: ${response.statusText}. URL: ${targetUrl}. Body: ${errorBody.substring(0, 150)}`);
             }
 
-            // 读取响应内容为文本
-            const content = await response.text();
             const contentType = response.headers.get('Content-Type') || '';
+            if (isBinaryResponse(targetUrl, contentType)) {
+                logDebug(`二进制透传成功: ${targetUrl}, Content-Type: ${contentType}`);
+                return { isBinary: true, body: response.body, content: '', contentType, responseHeaders: response.headers };
+            }
+
+            const content = await response.text();
             logDebug(`请求成功: ${targetUrl}, Content-Type: ${contentType}, 内容长度: ${content.length}`);
-            return { content, contentType, responseHeaders: response.headers }; // 同时返回原始响应头
+            return { isBinary: false, body: null, content, contentType, responseHeaders: response.headers };
 
         } catch (error) {
-             logDebug(`请求彻底失败: ${targetUrl}: ${error.message}`);
-            // 抛出更详细的错误
+            logDebug(`请求彻底失败: ${targetUrl}: ${error.message}`);
             throw new Error(`请求目标URL失败 ${targetUrl}: ${error.message}`);
         }
     }
@@ -666,7 +679,18 @@ export async function onRequest(context) {
         }
 
         // --- 实际请求 ---
-        const { content, contentType, responseHeaders } = await fetchContentWithType(targetUrl);
+        const { isBinary, body, content, contentType, responseHeaders } = await fetchContentWithType(targetUrl);
+
+        // 二进制资源（图片、TS 分片等）直接流式透传，不走文本解码和 KV 文本缓存
+        if (isBinary) {
+            const binHeaders = new Headers(responseHeaders);
+            binHeaders.set('Cache-Control', `public, max-age=${CACHE_TTL}`);
+            binHeaders.set('Access-Control-Allow-Origin', '*');
+            binHeaders.set('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
+            binHeaders.set('Access-Control-Allow-Headers', '*');
+            binHeaders.delete('set-cookie');
+            return createResponse(body, 200, binHeaders);
+        }
 
         // --- 写入缓存 (KV) ---
         if (kvNamespace) {
@@ -692,10 +716,11 @@ export async function onRequest(context) {
             logDebug(`内容不是 M3U8 (类型: ${contentType})，直接返回: ${targetUrl}`);
             const finalHeaders = new Headers(responseHeaders);
             finalHeaders.set('Cache-Control', `public, max-age=${CACHE_TTL}`);
-            // 添加 CORS 头，确保非 M3U8 内容也能跨域访问（例如图片、字幕文件等）
             finalHeaders.set("Access-Control-Allow-Origin", "*");
             finalHeaders.set("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS");
             finalHeaders.set("Access-Control-Allow-Headers", "*");
+            finalHeaders.delete('content-encoding');
+            finalHeaders.delete('content-length');
             return createResponse(content, 200, finalHeaders);
         }
 
